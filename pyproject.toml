@@ -1,6 +1,6 @@
 [project]
 name = "vazheyar"
-version = "1.0.0"
+version = "1.0.1"
 description = "Fast Persian/English floating translator and live screen OCR for Ubuntu GNOME Wayland"
 readme = "README.md"
 requires-python = ">=3.12"

@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import compileall
 from pathlib import Path
-from unittest import TestCase
+from unittest import TestCase, mock
 
 from vazheyar.clipboard import ClipboardTracker
-from vazheyar.wayland_portal import format_accelerator_persian
+from vazheyar.wayland_portal import (
+    format_accelerator_persian,
+    get_screenshot_permission_state,
+    has_screenshot_permission,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -50,3 +54,32 @@ class PackagingAndHelperTests(TestCase):
         ]
         for rel in expected:
             self.assertTrue((REPO_ROOT / rel).is_file(), f"Missing required file: {rel}")
+
+    def test_permission_store_lookup_states(self) -> None:
+        class FakeRes:
+            def __init__(self, perms: dict) -> None:
+                self._perms = perms
+
+            def unpack(self):
+                return (self._perms, {})
+
+        class FakeBus:
+            def __init__(self, perms: dict | None) -> None:
+                self._perms = perms
+
+            def call_sync(self, *_args, **_kwargs):
+                if self._perms is None:
+                    raise RuntimeError("NotFound")
+                return FakeRes(self._perms)
+
+        with mock.patch("vazheyar.wayland_portal.Gio.bus_get_sync", return_value=FakeBus({"org.vazheyar.App": ["yes"]})):
+            self.assertEqual(get_screenshot_permission_state("org.vazheyar.App"), "yes")
+            self.assertTrue(has_screenshot_permission("org.vazheyar.App"))
+
+        with mock.patch("vazheyar.wayland_portal.Gio.bus_get_sync", return_value=FakeBus({"org.vazheyar.App": ["no"]})):
+            self.assertEqual(get_screenshot_permission_state("org.vazheyar.App"), "no")
+            self.assertFalse(has_screenshot_permission("org.vazheyar.App"))
+
+        with mock.patch("vazheyar.wayland_portal.Gio.bus_get_sync", return_value=FakeBus(None)):
+            self.assertEqual(get_screenshot_permission_state("org.vazheyar.App"), "ask")
+            self.assertFalse(has_screenshot_permission("org.vazheyar.App"))

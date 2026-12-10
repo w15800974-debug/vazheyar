@@ -111,15 +111,55 @@ DBUSMENU_XML = """
 """
 
 
-def _resolve_icon_theme_dir() -> tuple[str, str]:
-    """Return `(icon_theme_path, icon_name)` from system hicolor or repo fallback."""
+def _resolve_icon_theme_dir() -> tuple[str, str, Path | None]:
+    """Return `(icon_theme_path, icon_name, svg_file_or_None)`.
+
+    ubuntu-appindicators passes IconThemePath to St.IconTheme.set_search_path(),
+    which expects the parent directory containing theme folders (e.g. /usr/share/icons),
+    NOT /usr/share/icons/hicolor.
+    """
     sys_status = Path("/usr/share/icons/hicolor/scalable/status/vazheyar-symbolic.svg")
     if sys_status.exists():
-        return "/usr/share/icons/hicolor", "vazheyar-symbolic"
-    repo_icons = Path(__file__).resolve().parent.parent.parent / "data" / "icons" / "hicolor"
-    if (repo_icons / "scalable" / "status" / "vazheyar-symbolic.svg").exists():
-        return str(repo_icons), "vazheyar-symbolic"
-    return "/usr/share/icons/hicolor", "accessories-dictionary-symbolic"
+        return "/usr/share/icons", "vazheyar-symbolic", sys_status
+    repo_icons = Path(__file__).resolve().parent.parent.parent / "data" / "icons"
+    repo_svg = repo_icons / "hicolor" / "scalable" / "status" / "vazheyar-symbolic.svg"
+    if repo_svg.exists():
+        return str(repo_icons), "vazheyar-symbolic", repo_svg
+    return "/usr/share/icons", "accessories-dictionary-symbolic", None
+
+
+def _build_icon_pixmap(svg_path: Path | None, size: int = 24) -> list[tuple[int, int, bytes]]:
+    """Build SNI ARGB32 network-byte-order IconPixmap fallback from SVG."""
+    if svg_path is None or not svg_path.exists():
+        return []
+    try:
+        import gi
+
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(svg_path), size, size, True)
+        if not pb.get_has_alpha():
+            pb = pb.add_alpha(False, 0, 0, 0)
+        w = pb.get_width()
+        h = pb.get_height()
+        stride = pb.get_rowstride()
+        raw = pb.get_pixels()
+        argb = bytearray(w * h * 4)
+        idx = 0
+        for y in range(h):
+            row_off = y * stride
+            for x in range(w):
+                p = row_off + x * 4
+                r, g, b, a = raw[p], raw[p + 1], raw[p + 2], raw[p + 3]
+                argb[idx] = a
+                argb[idx + 1] = r
+                argb[idx + 2] = g
+                argb[idx + 3] = b
+                idx += 4
+        return [(w, h, bytes(argb))]
+    except Exception:
+        return []
 
 
 class StatusNotifierTray:
@@ -138,7 +178,7 @@ class StatusNotifierTray:
         self,
         on_open_window: Callable[[str], None],
         on_translate_selection: Callable[[str], None],
-        on_ocr: Callable[[], None],
+        on_ocr: Callable[[str], None],
         on_toggle_watch: Callable[[], bool],
         on_settings: Callable[[str], None],
         on_quit: Callable[[], None],
@@ -154,7 +194,8 @@ class StatusNotifierTray:
         self._revision = 1
         self._pending_token = ""
 
-        self._icon_theme_path, self._icon_name = _resolve_icon_theme_dir()
+        self._icon_theme_path, self._icon_name, svg_path = _resolve_icon_theme_dir()
+        self._icon_pixmap = _build_icon_pixmap(svg_path, size=24)
         self._sni_info = Gio.DBusNodeInfo.new_for_xml(SNI_XML)
         self._menu_info = Gio.DBusNodeInfo.new_for_xml(DBUSMENU_XML)
 
@@ -283,7 +324,7 @@ class StatusNotifierTray:
             "Menu": GLib.Variant("o", MENU_PATH),
             "ItemIsMenu": GLib.Variant("b", False),
             "IconName": GLib.Variant("s", self._icon_name),
-            "IconPixmap": GLib.Variant("a(iiay)", []),
+            "IconPixmap": GLib.Variant("a(iiay)", self._icon_pixmap),
             "OverlayIconName": GLib.Variant("s", ""),
             "OverlayIconPixmap": GLib.Variant("a(iiay)", []),
             "AttentionIconName": GLib.Variant("s", ""),
@@ -410,7 +451,7 @@ class StatusNotifierTray:
         elif item_id == self.MENU_TRANSLATE_SELECTION:
             GLib.idle_add(self._on_translate_selection, tok)
         elif item_id == self.MENU_OCR:
-            GLib.idle_add(self._on_ocr)
+            GLib.idle_add(self._on_ocr, tok)
         elif item_id == self.MENU_TOGGLE_WATCH:
             def toggle_and_sync() -> bool:
                 new_state = self._on_toggle_watch()

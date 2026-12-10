@@ -20,7 +20,7 @@
 
 ### نصب سریع فایل `.deb` روی Ubuntu 26.04
 
-۱. آخرین فایل `vazheyar_1.0.0_all.deb` را از بخش [**Releases**](../../releases) دانلود کنید.  
+۱. آخرین فایل `.deb` (مانند `vazheyar_1.0.1-1_all.deb`) را از بخش [**Releases**](../../releases) دانلود کنید.  
 ۲. در ترمینال با `apt` نصب کنید تا تمام پیش‌نیازها (از جمله `tesseract-ocr`، `fonts-vazirmatn`، `python3-socks` و کتابخانه‌های GTK 4 / Libadwaita) خودکار نصب شوند:
 
 ```bash

@@ -34,7 +34,7 @@ class FloatingTranslatorWindow(Adw.Window):
         translator: TranslatorService,
         history: HistoryStore,
         clipboard_tracker: ClipboardTracker,
-        on_trigger_ocr: Callable[[], None] | None = None,
+        on_trigger_ocr: Callable[[Gtk.Window | None], None] | None = None,
         on_open_settings: Callable[[Gtk.Window | None], None] | None = None,
         on_watch_toggled: Callable[[bool], None] | None = None,
         on_pin_changed: Callable[[bool], None] | None = None,
@@ -520,20 +520,7 @@ class FloatingTranslatorWindow(Adw.Window):
     def _handle_ocr_clicked(self, _btn: Gtk.Button) -> None:
         if self._on_trigger_ocr is None:
             return
-        app = self.get_application()
-        if app is not None:
-            app.hold()
-        self.close()
-
-        def run_ocr_and_release() -> bool:
-            try:
-                self._on_trigger_ocr()
-            finally:
-                if app is not None:
-                    app.release()
-            return False
-
-        GLib.timeout_add(160, run_ocr_and_release)
+        self._on_trigger_ocr(self)
 
     def _handle_settings_clicked(self, _btn: Gtk.Button) -> None:
         if self._on_open_settings is not None:

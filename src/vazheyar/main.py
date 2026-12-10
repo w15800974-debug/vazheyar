@@ -32,6 +32,8 @@ from .ui.style import apply_app_theme
 from .wayland_portal import (
     capture_screenshot_async,
     ensure_default_shortcuts,
+    export_window_handle,
+    get_screenshot_permission_state,
     register_portal_app,
     sync_autostart_preference,
 )
@@ -63,7 +65,7 @@ class VazheYarController:
         self.tray = StatusNotifierTray(
             on_open_window=lambda tok: self.show_popup(startup_token=tok),
             on_translate_selection=lambda tok: self.show_popup(capture_on_focus=True, startup_token=tok),
-            on_ocr=self.start_ocr_flow,
+            on_ocr=lambda tok: self.start_ocr_flow(startup_token=tok),
             on_toggle_watch=self._toggle_watch_from_tray,
             on_settings=lambda tok: self.show_settings(startup_token=tok),
             on_quit=self.quit_app,
@@ -139,7 +141,7 @@ class VazheYarController:
             translator=self.translator,
             history=self.history,
             clipboard_tracker=self.clipboard_tracker,
-            on_trigger_ocr=self.start_ocr_flow,
+            on_trigger_ocr=lambda source_win: self.start_ocr_flow(source_window=source_win),
             on_open_settings=lambda parent: self.show_settings(transient_for=parent),
             on_watch_toggled=on_watch_toggled,
             on_pin_changed=on_pin_changed,
@@ -212,7 +214,12 @@ class VazheYarController:
         self.settings_window = win
         win.present()
 
-    def start_ocr_flow(self, force_interactive: bool | None = None) -> None:
+    def start_ocr_flow(
+        self,
+        force_interactive: bool | None = None,
+        source_window: Gtk.Window | None = None,
+        startup_token: str = "",
+    ) -> None:
         apply_app_theme()
         register_portal_app(APP_ID)
         interactive = (
@@ -228,13 +235,7 @@ class VazheYarController:
             except Exception:
                 pass
 
-        def on_portal_done(img_path: str | None, cancelled: bool, err_msg: str) -> None:
-            if cancelled or not img_path:
-                if err_msg:
-                    self._show_ocr_error_dialog(err_msg)
-                release_hold()
-                return
-
+        def process_screenshot_file(img_path: str) -> None:
             path_obj = Path(img_path)
             try:
                 with Image.open(path_obj) as loaded:
@@ -250,7 +251,6 @@ class VazheYarController:
                     pass
 
             if interactive:
-                # GNOME interactive portal already cropped the user's selected region
                 self._run_ocr_and_present(screenshot, release_hold)
                 return
 
@@ -269,7 +269,161 @@ class VazheYarController:
             )
             self._overlay.present()
 
-        capture_screenshot_async(interactive=interactive, on_complete=on_portal_done)
+        def on_direct_portal_done(img_path: str | None, cancelled: bool, err_msg: str) -> None:
+            if cancelled or not img_path:
+                if err_msg:
+                    self._show_ocr_error_dialog(err_msg)
+                release_hold()
+                return
+            process_screenshot_file(img_path)
+
+        # Fast unobstructed capture when user already granted screenshot permission in GNOME
+        perm_state = get_screenshot_permission_state(APP_ID)
+        if perm_state == "no":
+            self._show_ocr_error_dialog(
+                "دسترسی اسکرین‌شات برای واژه‌یار در گنوم مسدود (Deny) شده است.\n"
+                "لطفاً از مسیر GNOME Settings ← Apps ← VazheYar گزینه Screenshot را فعال کنید."
+            )
+            release_hold()
+            return
+
+        if perm_state == "yes":
+            if source_window is not None:
+                source_window.close()
+                GLib.timeout_add(
+                    180,
+                    lambda: (capture_screenshot_async(interactive=interactive, on_complete=on_direct_portal_done), False)[1],  # type: ignore[misc]
+                )
+            else:
+                capture_screenshot_async(interactive=interactive, on_complete=on_direct_portal_done)
+            return
+
+        # First-time permission flow: GNOME Shell 50 requires our app to own the focused window
+        # before showing the system AccessDialog ("Only the focused app is allowed to show a system access dialog").
+        bridge = Adw.Window(application=self.app)
+        bridge.set_title("واژه‌یار — دسترسی اسکرین‌شات")
+        bridge.set_default_size(400, 175)
+        bridge.set_resizable(False)
+        bridge.add_css_class("vazheyar-window")
+        if source_window is not None:
+            bridge.set_transient_for(source_window)
+            bridge.set_modal(True)
+        if startup_token:
+            try:
+                bridge.set_startup_id(startup_token)
+            except Exception:
+                pass
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_margin_top(20)
+        box.set_margin_bottom(18)
+        box.set_margin_start(20)
+        box.set_margin_end(20)
+
+        title_lbl = Gtk.Label(label="درخواست اجازه اسکرین‌شات از گنوم")
+        title_lbl.add_css_class("vazheyar-brand")
+        title_lbl.set_xalign(1.0)
+        box.append(title_lbl)
+
+        desc_lbl = Gtk.Label(
+            label="برای فعال‌سازی OCR زنده، یک‌بار در پنجره سیستم روی گزینه Allow (اجازه) کلیک کنید."
+        )
+        desc_lbl.add_css_class("vazheyar-muted")
+        desc_lbl.set_wrap(True)
+        desc_lbl.set_xalign(1.0)
+        box.append(desc_lbl)
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_row.set_halign(Gtk.Align.END)
+        req_btn = Gtk.Button(label="درخواست اجازه")
+        req_btn.add_css_class("suggested-action")
+        cancel_btn = Gtk.Button(label="انصراف")
+        btn_row.append(req_btn)
+        btn_row.append(cancel_btn)
+        box.append(btn_row)
+        bridge.set_content(box)
+
+        bridge_state = {"portal_started": False, "closed": False}
+
+        def close_bridge() -> None:
+            if bridge_state["closed"]:
+                return
+            bridge_state["closed"] = True
+            try:
+                bridge.close()
+            except Exception:
+                pass
+
+        def on_bridge_cancelled(*_args) -> bool:
+            if not bridge_state["portal_started"] and not bridge_state["closed"]:
+                bridge_state["closed"] = True
+                release_hold()
+            return False
+
+        cancel_btn.connect("clicked", lambda _b: (close_bridge(), release_hold() if not bridge_state["portal_started"] else None))
+        bridge.connect("close-request", on_bridge_cancelled)
+
+        def on_first_portal_done(first_img_path: str | None, cancelled: bool, err_msg: str) -> None:
+            close_bridge()
+            if cancelled or not first_img_path:
+                if err_msg:
+                    self._show_ocr_error_dialog(err_msg)
+                release_hold()
+                return
+
+            if source_window is not None:
+                source_window.close()
+
+            if interactive:
+                process_screenshot_file(first_img_path)
+                return
+
+            # Recapture cleanly after permission grant so the bridge window is never in the screenshot
+            def on_clean_recapture(clean_path: str | None, r_cancelled: bool, _r_err: str) -> None:
+                if clean_path and not r_cancelled:
+                    try:
+                        Path(first_img_path).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    process_screenshot_file(clean_path)
+                else:
+                    process_screenshot_file(first_img_path)
+
+            GLib.timeout_add(
+                220,
+                lambda: (capture_screenshot_async(interactive=False, on_complete=on_clean_recapture), False)[1],  # type: ignore[misc]
+            )
+
+        def trigger_portal_from_bridge() -> None:
+            if bridge_state["portal_started"] or bridge_state["closed"]:
+                return
+            bridge_state["portal_started"] = True
+            req_btn.set_sensitive(False)
+
+            def launch_call() -> bool:
+                if bridge_state["closed"]:
+                    return False
+                export_window_handle(
+                    bridge,
+                    lambda parent_handle: capture_screenshot_async(
+                        interactive=interactive,
+                        parent_window=parent_handle,
+                        on_complete=on_first_portal_done,
+                    ),
+                )
+                return False
+
+            GLib.timeout_add(45, launch_call)
+
+        def on_bridge_active(_w, _param) -> None:
+            if bridge.is_active():
+                trigger_portal_from_bridge()
+
+        bridge.connect("notify::is-active", on_bridge_active)
+        req_btn.connect("clicked", lambda _b: trigger_portal_from_bridge())
+        bridge.present()
+        if bridge.is_active():
+            trigger_portal_from_bridge()
 
     def _run_ocr_and_present(self, cropped: Image.Image, release_hold_cb) -> None:
         ocr_lang = self.config.ocr_lang or "eng"
@@ -325,13 +479,20 @@ class VazheYarController:
         gnome_btn = Gtk.Button(label="تلاش با رابط گنوم")
         gnome_btn.add_css_class("suggested-action")
 
+        def retry_direct(_b) -> None:
+            win.close()
+            self.start_ocr_flow(force_interactive=False)
+
         def retry_gnome(_b) -> None:
             win.close()
             self.start_ocr_flow(force_interactive=True)
 
+        retry_btn = Gtk.Button(label="تلاش مجدد")
+        retry_btn.connect("clicked", retry_direct)
         gnome_btn.connect("clicked", retry_gnome)
         close_btn = Gtk.Button(label="بستن")
         close_btn.connect("clicked", lambda _b: win.close())
+        btn_row.append(retry_btn)
         btn_row.append(gnome_btn)
         btn_row.append(close_btn)
         box.append(btn_row)
@@ -409,7 +570,7 @@ def main(argv: list[str] | None = None) -> int:
         call_daemon("CloseUnpinnedPopup")
         app = Adw.Application(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
         ctrl = VazheYarController(app, is_daemon=False)
-        app.connect("activate", lambda _a: ctrl.start_ocr_flow())
+        app.connect("activate", lambda _a: ctrl.start_ocr_flow(startup_token=activation_token))
         signal.signal(signal.SIGTERM, lambda *_a: GLib.idle_add(app.quit))
         return app.run([])
 

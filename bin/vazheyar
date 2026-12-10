@@ -10,10 +10,10 @@ from pathlib import Path
 SHARE_DIR = Path("/usr/share/vazheyar")
 DEV_SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 
-if SHARE_DIR.is_dir() and str(SHARE_DIR) not in sys.path:
-    sys.path.insert(0, str(SHARE_DIR))
-elif DEV_SRC_DIR.is_dir() and str(DEV_SRC_DIR) not in sys.path:
+if (DEV_SRC_DIR / "vazheyar" / "__init__.py").is_file() and str(DEV_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(DEV_SRC_DIR))
+elif SHARE_DIR.is_dir() and str(SHARE_DIR) not in sys.path:
+    sys.path.insert(0, str(SHARE_DIR))
 
 from vazheyar.main import main
 

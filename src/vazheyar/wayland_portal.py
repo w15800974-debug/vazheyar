@@ -9,7 +9,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from gi.repository import Gio, GLib
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk
+
+try:
+    gi.require_version("GdkWayland", "4.0")
+    from gi.repository import GdkWayland
+except Exception:  # pragma: no cover - non-Wayland or headless fallback
+    GdkWayland = None  # type: ignore[assignment]
 
 from . import APP_ID
 from .config import AppConfig
@@ -24,6 +34,9 @@ PORTAL_PATH = "/org/freedesktop/portal/desktop"
 PORTAL_SCREENSHOT_IFACE = "org.freedesktop.portal.Screenshot"
 PORTAL_REQUEST_IFACE = "org.freedesktop.portal.Request"
 HOST_REGISTRY_IFACE = "org.freedesktop.host.portal.Registry"
+PERMISSION_STORE_BUS = "org.freedesktop.impl.portal.PermissionStore"
+PERMISSION_STORE_PATH = "/org/freedesktop/impl/portal/PermissionStore"
+PERMISSION_STORE_IFACE = "org.freedesktop.impl.portal.PermissionStore"
 
 
 @dataclass
@@ -56,10 +69,10 @@ def _has_gnome_media_keys_schema() -> bool:
 
 
 def register_portal_app(app_id: str = APP_ID) -> None:
-    """Register host app ID with XDG Desktop Portal Registry so permission prompts show our app name."""
+    """Register host app ID synchronously with XDG Desktop Portal Registry before portal calls."""
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        bus.call(
+        bus.call_sync(
             PORTAL_BUS,
             PORTAL_PATH,
             HOST_REGISTRY_IFACE,
@@ -67,17 +80,82 @@ def register_portal_app(app_id: str = APP_ID) -> None:
             GLib.Variant("(sa{sv})", (app_id, {})),
             None,
             Gio.DBusCallFlags.NONE,
-            2000,
-            None,
+            1500,
             None,
         )
     except Exception:
         pass
 
 
+def get_screenshot_permission_state(app_id: str = APP_ID) -> str:
+    """Return 'yes', 'no', or 'ask' from XDG PermissionStore (strictly read-only)."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        res = bus.call_sync(
+            PERMISSION_STORE_BUS,
+            PERMISSION_STORE_PATH,
+            PERMISSION_STORE_IFACE,
+            "Lookup",
+            GLib.Variant("(ss)", ("screenshot", "screenshot")),
+            GLib.VariantType("(a{sas}v)"),
+            Gio.DBusCallFlags.NONE,
+            1000,
+            None,
+        )
+        permissions, _data = res.unpack()
+        if not isinstance(permissions, dict):
+            return "ask"
+        app_perms = permissions.get(app_id)
+        if not isinstance(app_perms, (list, tuple)) or not app_perms:
+            return "ask"
+        if "yes" in app_perms:
+            return "yes"
+        if "no" in app_perms:
+            return "no"
+        return "ask"
+    except Exception:
+        return "ask"
+
+
+def has_screenshot_permission(app_id: str = APP_ID) -> bool:
+    """Return True if XDG PermissionStore already allows screenshot access for app_id."""
+    return get_screenshot_permission_state(app_id) == "yes"
+
+
+def export_window_handle(window: Gtk.Window, on_ready: Callable[[str], None]) -> None:
+    """Export a Wayland parent_window handle (`wayland:<handle>`) for XDG Portal dialogs."""
+    surface = window.get_surface()
+    if surface is None or GdkWayland is None or not isinstance(surface, GdkWayland.WaylandToplevel):
+        on_ready("")
+        return
+
+    done = {"fired": False, "timer": 0}
+
+    def finish(handle_str: str) -> None:
+        if done["fired"]:
+            return
+        done["fired"] = True
+        if done["timer"]:
+            GLib.source_remove(done["timer"])
+            done["timer"] = 0
+        on_ready(handle_str)
+
+    def on_exported(_toplevel, handle: str | None, *_extra) -> None:
+        finish(f"wayland:{handle}" if handle else "")
+
+    done["timer"] = GLib.timeout_add(400, lambda: (finish(""), False)[1])  # type: ignore[misc]
+    try:
+        ok = surface.export_handle(on_exported)
+        if not ok:
+            finish("")
+    except Exception:
+        finish("")
+
+
 def capture_screenshot_async(
     interactive: bool,
     on_complete: Callable[[str | None, bool, str], None],
+    parent_window: str = "",
     timeout_seconds: int = 45,
 ) -> None:
     """Capture desktop screenshot via org.freedesktop.portal.Screenshot asynchronously.
@@ -180,7 +258,7 @@ def capture_screenshot_async(
         PORTAL_PATH,
         PORTAL_SCREENSHOT_IFACE,
         "Screenshot",
-        GLib.Variant("(sa{sv})", ("", options)),
+        GLib.Variant("(sa{sv})", (parent_window, options)),
         GLib.VariantType("(o)"),
         Gio.DBusCallFlags.NONE,
         10000,
