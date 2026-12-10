@@ -1,0 +1,21 @@
+#!/usr/bin/python3
+"""Launcher script for VazheYar."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+SHARE_DIR = Path("/usr/share/vazheyar")
+DEV_SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+
+if SHARE_DIR.is_dir() and str(SHARE_DIR) not in sys.path:
+    sys.path.insert(0, str(SHARE_DIR))
+elif DEV_SRC_DIR.is_dir() and str(DEV_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(DEV_SRC_DIR))
+
+from vazheyar.main import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

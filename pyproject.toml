@@ -1,0 +1,13 @@
+[project]
+name = "vazheyar"
+version = "1.0.0"
+description = "Fast Persian/English floating translator and live screen OCR for Ubuntu GNOME Wayland"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "Pillow>=10.0",
+    "PyGObject>=3.48",
+    "PySocks>=1.7",
+    "requests>=2.31",
+]

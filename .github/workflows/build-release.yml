@@ -1,0 +1,136 @@
+name: Build & Release .deb (Ubuntu 26.04)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag name for manual GitHub Release (e.g. v1.0.0)"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    name: Build & Verify .deb on Ubuntu 26.04
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:26.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build, test, and runtime dependencies
+        env:
+          DEBIAN_FRONTEND: none
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates \
+            dpkg-dev \
+            debhelper \
+            lintian \
+            make \
+            desktop-file-utils \
+            python3 \
+            python3-pytest \
+            python3-gi \
+            python3-gi-cairo \
+            gir1.2-gtk-4.0 \
+            gir1.2-adw-1 \
+            gir1.2-gdkpixbuf-2.0 \
+            gir1.2-soup-3.0 \
+            python3-pil \
+            python3-requests \
+            python3-socks \
+            tesseract-ocr \
+            tesseract-ocr-eng \
+            tesseract-ocr-fas \
+            fonts-vazirmatn \
+            wl-clipboard \
+            xclip \
+            libglib2.0-bin
+
+      - name: Run unit tests
+        run: |
+          PYTHONPATH=src pytest -v tests
+
+      - name: Validate desktop entries and executable permissions
+        run: |
+          chmod +x bin/vazheyar debian/rules debian/postinst debian/postrm
+          desktop-file-validate data/org.vazheyar.App.desktop
+          desktop-file-validate data/org.vazheyar.App-autostart.desktop
+
+      - name: Build .deb package
+        run: |
+          dpkg-buildpackage -us -uc -b
+          mkdir -p dist
+          mv ../vazheyar_*.deb dist/
+          (cd dist && sha256sum *.deb > SHA256SUMS.txt)
+          ls -lh dist/
+          dpkg-deb -I dist/vazheyar_*.deb
+          dpkg-deb -c dist/vazheyar_*.deb
+
+      - name: Verify clean .deb installation in Ubuntu 26.04
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y ./dist/vazheyar_*.deb
+          /usr/bin/vazheyar --version
+          /usr/bin/vazheyar --help >/dev/null
+          python3 -c "import sys; sys.path.insert(0, '/usr/share/vazheyar'); import vazheyar.translator, vazheyar.ocr, vazheyar.network, vazheyar.tray, vazheyar.wayland_portal"
+          test -f /usr/share/applications/org.vazheyar.App.desktop
+          test -f /etc/xdg/autostart/org.vazheyar.App.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/org.vazheyar.App.svg
+          test -f /usr/share/icons/hicolor/scalable/status/vazheyar-symbolic.svg
+          echo "Ubuntu 26.04 .deb installation verified successfully."
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vazheyar-ubuntu-26.04-deb
+          path: |
+            dist/*.deb
+            dist/SHA256SUMS.txt
+
+  release:
+    name: Publish GitHub Release
+    needs: build-deb
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+
+    steps:
+      - name: Download built .deb artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: vazheyar-ubuntu-26.04-deb
+          path: dist
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ inputs.release_tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release and attach .deb
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "واژه‌یار ${{ steps.meta.outputs.tag }} (Ubuntu 26.04 LTS)"
+          generate_release_notes: true
+          files: |
+            dist/*.deb
+            dist/SHA256SUMS.txt

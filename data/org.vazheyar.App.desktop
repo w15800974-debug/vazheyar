@@ -1,0 +1,33 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=VazheYar
+Name[fa]=واژه‌یار — مترجم سریع
+GenericName=Translator & Live OCR
+GenericName[fa]=مترجم سریع و OCR زنده
+Comment=Fast Persian/English floating translator and live screen OCR for Ubuntu Wayland
+Comment[fa]=ترجمه فوری متن انتخاب‌شده و OCR زنده محدوده صفحه برای اوبونتو Wayland
+Exec=/usr/bin/vazheyar
+Icon=org.vazheyar.App
+Terminal=false
+Categories=Utility;Education;Languages;
+Keywords=translate;translator;persian;farsi;ocr;ترجمه;مترجم;فارسی;
+StartupNotify=true
+X-GNOME-UsesNotifications=true
+
+Actions=TranslateSelection;LiveOCR;Settings;
+
+[Desktop Action TranslateSelection]
+Name=Translate Selected Text
+Name[fa]=ترجمه متن انتخاب‌شده
+Exec=/usr/bin/vazheyar --translate-selection
+
+[Desktop Action LiveOCR]
+Name=Translate Screen Region (OCR)
+Name[fa]=ترجمه محدوده صفحه (OCR)
+Exec=/usr/bin/vazheyar --ocr
+
+[Desktop Action Settings]
+Name=Settings
+Name[fa]=تنظیمات و میانبرها
+Exec=/usr/bin/vazheyar --settings

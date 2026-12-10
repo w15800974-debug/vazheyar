@@ -1,0 +1,9 @@
+vazheyar (1.0.0-1) resolute; urgency=medium
+
+  * Initial release of VazheYar (واژه‌یار) for Ubuntu 26.04 LTS (GNOME 50 / Wayland).
+  * Instant floating translation of selected text (PRIMARY / CLIPBOARD).
+  * Live region screenshot + Tesseract OCR via XDG Desktop Portal.
+  * Free keyless multi-engine EN <-> FA translation respecting system proxy.
+  * Native GTK 4 + Libadwaita RTL dark-mode UI with Vazirmatn typography and system tray.
+
+ -- VazheYar Project <noreply@vazheyar.org>  Thu, 10 Dec 2026 16:00:00 +0330

@@ -1,0 +1,39 @@
+Source: vazheyar
+Section: utils
+Priority: optional
+Maintainer: VazheYar Project <noreply@vazheyar.org>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/w15800974-debug/vazheyar
+Rules-Requires-Root: no
+
+Package: vazheyar
+Architecture: all
+Depends:
+ ${misc:Depends},
+ python3 (>= 3.12),
+ python3-gi,
+ python3-gi-cairo,
+ gir1.2-gtk-4.0,
+ gir1.2-adw-1,
+ gir1.2-gdkpixbuf-2.0,
+ gir1.2-soup-3.0,
+ python3-pil,
+ python3-requests,
+ python3-socks,
+ tesseract-ocr,
+ tesseract-ocr-eng,
+ tesseract-ocr-fas,
+ fonts-vazirmatn,
+ wl-clipboard,
+ xclip,
+ libglib2.0-bin
+Recommends: xdg-desktop-portal-gnome
+Description: Fast Persian/English floating translator and live screen OCR
+ VazheYar (واژه‌یار) is a lightweight, fast desktop translator designed
+ natively for Ubuntu 26.04 LTS (GNOME 50 on Wayland).
+ .
+ Features include instant translation of highlighted text via global
+ shortcuts, live region screenshot OCR using XDG Desktop Portal and
+ Tesseract, free keyless EN <-> FA translation with automatic fallback,
+ system proxy compliance, and a modern Persian RTL dark-mode UI.

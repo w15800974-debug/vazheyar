@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=VazheYar Background Service
+Name[fa]=واژه‌یار (سرویس پس‌زمینه)
+Comment=Run VazheYar in the system tray for quick translation
+Comment[fa]=اجرای واژه‌یار در پس‌زمینه و سینی سیستم
+Exec=/usr/bin/vazheyar --background
+Icon=org.vazheyar.App
+Terminal=false
+Categories=Utility;
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=2

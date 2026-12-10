@@ -1,0 +1,10 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_auto_test:
+	# Tests run explicitly in CI before dpkg-buildpackage
+
+override_dh_auto_install:
+	$(MAKE) install DESTDIR=$(CURDIR)/debian/vazheyar PREFIX=/usr

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.vazheyar.App</id>
+  <name>VazheYar</name>
+  <name xml:lang="fa">واژه‌یار</name>
+  <summary>Fast Persian/English translator and live OCR for GNOME Wayland</summary>
+  <summary xml:lang="fa">ترجمه فوری متن انتخاب‌شده و اسکرین‌شات OCR زنده برای اوبونتو</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      VazheYar is a lightweight, fast desktop translation and live screen OCR tool built natively
+      for Ubuntu 26.04 LTS (GNOME 50 on Wayland) using GTK 4 and Libadwaita.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.vazheyar.App.desktop</launchable>
+  <url type="homepage">https://github.com/w15800974-debug/vazheyar</url>
+  <provides>
+    <binary>vazheyar</binary>
+  </provides>
+</component>
